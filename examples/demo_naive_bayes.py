@@ -4,8 +4,8 @@ matplotlib.use("QtAgg")
 import numpy as np
 import matplotlib.pyplot as plt
 
-from glassboxml.datasets.generators import make_blobs
-from glassboxml.models.naive_bayes import GaussianNaiveBayes
+from glassboxml.datasets import make_blobs
+from glassboxml.models import GaussianNaiveBayes
 
 def main():
     print("==================================================")

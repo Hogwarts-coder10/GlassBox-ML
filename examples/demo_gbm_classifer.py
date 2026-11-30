@@ -5,7 +5,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from glassboxml.models import GradientBoostingClassifier
-from glassboxml.datasets  import make_donut
+from glassboxml.datasets import make_donut
 
 def main():
     print("--- GlassBox-ML Demo: Gradient Boosting Classifier ---\n")

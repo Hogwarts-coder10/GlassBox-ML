@@ -6,10 +6,11 @@ import matplotlib.pyplot as plt
 import sys, os
 
 # Setup path
-from glassboxml.core.preprocessing import StandardScaler
-from glassboxml.models.pca import PCA
-from glassboxml.models.lda import LDA
-from glassboxml.datasets.generators import make_stretched_blobs
+from glassboxml.preprocessing import StandardScaler
+from glassboxml.models import (
+    PCA,LDA
+)
+from glassboxml.datasets import make_stretched_blobs
 
 def main():
     print("--- GlassBox-ML Showdown: PCA vs. LDA ---\n")

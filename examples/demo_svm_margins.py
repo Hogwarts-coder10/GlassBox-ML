@@ -4,9 +4,9 @@ matplotlib.use("QtAgg")
 import numpy as np
 import matplotlib.pyplot as plt
 
-from glassboxml.core.preprocessing import StandardScaler
-from glassboxml.models.svm import SupportVectorMachine
-from glassboxml.datasets.generators import make_blobs
+from glassboxml.preprocessing import StandardScaler
+from glassboxml.models import SVM
+from glassboxml.datasets import make_blobs
 
 def main():
     print("--- GlassBox-ML Demo: Hard vs. Soft Margin SVM ---\n")
@@ -24,12 +24,12 @@ def main():
     
     # 2. Train a "Hard" Margin SVM (Low Lambda)
     print("Training Rigid SVM (Hard Margin approximation)...")
-    svm_hard = SupportVectorMachine(learning_rate=0.001, lambda_param=0.001, n_iters=1000)
+    svm_hard =SVM(learning_rate=0.001, lambda_param=0.001, n_iters=1000)
     svm_hard.fit(X_scaled, y)
     
     # 3. Train a "Soft" Margin SVM (High Lambda)
     print("Training Flexible SVM (Soft Margin)...")
-    svm_soft = SupportVectorMachine(learning_rate=0.001, lambda_param=1.0, n_iters=1000)
+    svm_soft = SVM(learning_rate=0.001, lambda_param=1.0, n_iters=1000)
     svm_soft.fit(X_scaled, y)
     
     # 4. Visualization

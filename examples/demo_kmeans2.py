@@ -4,8 +4,8 @@ matplotlib.use("QtAgg")
 import numpy as np
 import matplotlib.pyplot as plt
 
-from glassboxml.models.kmeans import KMeansClustering 
-from glassboxml.datasets.generators import make_moons
+from glassboxml.models._kmeans import KMeansClustering 
+from glassboxml.datasets._generators import make_moons
 
 def main():
     print("--- GlassBox-ML Demo: K-Means Clustering ---\n")

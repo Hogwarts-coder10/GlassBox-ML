@@ -3,9 +3,9 @@ matplotlib.use("QtAgg")
 
 import numpy as np
 import matplotlib.pyplot as plt
-from glassboxml.datasets.generators import make_blobs
+from glassboxml.datasets._generators import make_blobs
 # Import YOUR K-Means model!
-from glassboxml.models.kmeans2 import KMeansClustering 
+from glassboxml.models import KMeansClustering
 def main():
     print("==================================================")
     print("      GlassBox-ML Utility: The Elbow Method       ")

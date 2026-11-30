@@ -5,9 +5,9 @@ import numpy as np
 import matplotlib.pyplot as plt
 import sys, os
 
-from glassboxml.core.preprocessing import StandardScaler
-from glassboxml.models.svm import SupportVectorMachine
-from glassboxml.datasets.generators import make_donut
+from glassboxml.preprocessing import StandardScaler
+from glassboxml.models._svm import SVM
+from glassboxml.datasets._generators import make_donut
 
 def main():
     print("--- GlassBox-ML Demo: The Kernel Trick ---\n")
@@ -29,7 +29,7 @@ def main():
 
     # 4. Train our standard Linear SVM on the 3D data!
     print("\nTraining Linear SVM to find a flat plane in 3D...")
-    svm = SupportVectorMachine(learning_rate=0.01, lambda_param=0.01, n_iters=1000)
+    svm = SVM(learning_rate=0.01, lambda_param=0.01, n_iters=1000)
     svm.fit(X_scaled, y)
     print("\n" + svm.explain() + "\n")
 

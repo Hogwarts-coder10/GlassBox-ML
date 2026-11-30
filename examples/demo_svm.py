@@ -4,9 +4,9 @@ matplotlib.use("QtAgg")
 import numpy as np
 import matplotlib.pyplot as plt
 
-from glassboxml.core.preprocessing import StandardScaler
-from glassboxml.models.svm import SupportVectorMachine
-from glassboxml.datasets.generators import make_blobs
+from glassboxml.preprocessing import StandardScaler
+from glassboxml.models._svm import SVM
+from glassboxml.datasets._generators import make_blobs
 
 
 def main():
@@ -22,7 +22,7 @@ def main():
     X_scaled = scaler.fit_transform(X)
     
     # 3. Train the SVM
-    svm = SupportVectorMachine(learning_rate=0.001, lambda_param=0.01, n_iters=1000)
+    svm = SVM(learning_rate=0.001, lambda_param=0.01, n_iters=1000)
     svm.fit(X_scaled, y)
     
     print("\n" + svm.explain() + "\n")

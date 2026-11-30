@@ -5,9 +5,9 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 
-from glassboxml.datasets.generators import make_circles
+from glassboxml.datasets._generators import make_circles
 # Import your v2 K-Means!
-from glassboxml.models.kmeans2 import KMeansClustering # (Adjust import name if necessary)
+from glassboxml.models._kmeans import KMeansClustering # (Adjust import name if necessary)
 
 def main():
     print("==================================================")

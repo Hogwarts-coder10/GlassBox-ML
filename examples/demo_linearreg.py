@@ -4,9 +4,9 @@ matplotlib.use("QtAgg")
 import numpy as np
 import matplotlib.pyplot as plt
 
-from glassboxml.core.optimizer import Momentum
-from glassboxml.models.linear_regression import LinearRegression
-from glassboxml.datasets.generators import make_regression
+from glassboxml.core import Momentum
+from glassboxml.models import LinearRegression
+from glassboxml.datasets._generators import make_regression
 
 def main():
     print("--- GlassBox-ML Demo: Linear Regression ---")

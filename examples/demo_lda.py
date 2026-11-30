@@ -5,11 +5,11 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 
-from glassboxml.core.preprocessing import StandardScaler
-from glassboxml.models.lda import LDA
+from glassboxml.preprocessing import StandardScaler
+from glassboxml.models import LDA
 
 # Import our brand new GlassBox dataset generator!
-from glassboxml.datasets.generators import make_blobs
+from glassboxml.datasets import make_blobs
 
 def main():
     print("--- GlassBox-ML Test: Linear Discriminant Analysis (LDA) ---\n")

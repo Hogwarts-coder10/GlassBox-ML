@@ -4,11 +4,13 @@ matplotlib.use("QtAgg")
 import numpy as np
 import matplotlib.pyplot as plt
 
+from glassboxml.models import(
+    LinearRegression,
+    RidgeRegression
+)
 
-from glassboxml.core.optimizer import Momentum
-from glassboxml.models.linear_regression import LinearRegression
-from glassboxml.models.ridge_regression import RidgeRegression
-from glassboxml.core.preprocessing import StandardScaler
+from glassboxml.core import Momentum
+from glassboxml.preprocessing import StandardScaler
 
 def main():
     print("--- GlassBox-ML Demo: Ridge vs. Standard Linear Regression ---")

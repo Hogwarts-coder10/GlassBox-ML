@@ -5,8 +5,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 
-from glassboxml.models.kmeans import KMeansClustering 
-from glassboxml.datasets.generators import make_blobs
+from glassboxml.models._kmeans import KMeansClustering 
+from glassboxml.datasets._generators import make_blobs
 
 def main():
     print("--- GlassBox-ML Demo: K-Means Clustering ---\n")

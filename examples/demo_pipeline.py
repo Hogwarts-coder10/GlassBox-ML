@@ -6,7 +6,7 @@ import sys, os
 
 
 from glassboxml.core import Pipeline
-from glassboxml.feature_extraction.text import TfidfVectorizer
+from glassboxml.feature_extraction._text import TfidfVectorizer
 from glassboxml.preprocessing import LabelEncoder
 
 # A mock DummyClassifier just so we can test the predict chain

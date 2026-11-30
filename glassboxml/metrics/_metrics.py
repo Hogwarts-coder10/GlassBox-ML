@@ -87,15 +87,3 @@ def classification_report(y_true,y_pred):
         
     return report
 
-def confusion_matrix(y_true, y_pred):
-    """
-    Builds a basic 2x2 Confusion Matrix for binary classification.
-    Returns: [[True Negatives, False Positives],
-              [False Negatives, True Positives]]
-    """
-    tn = np.sum((y_true == 0) & (y_pred == 0))
-    fp = np.sum((y_true == 0) & (y_pred == 1))
-    fn = np.sum((y_true == 1) & (y_pred == 0))
-    tp = np.sum((y_true == 1) & (y_pred == 1))
-    
-    return np.array([[tn, fp], [fn, tp]])

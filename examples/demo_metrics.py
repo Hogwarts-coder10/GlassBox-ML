@@ -4,7 +4,7 @@ matplotlib.use("QtAgg")
 import numpy as np
 
 
-from glassboxml.core.metrics import classification_report, confusion_matrix
+from glassboxml.metrics import classification_report, confusion_matrix
 
 def main():
     print("--- GlassBox-ML Demo: Metrics & The Accuracy Paradox ---")

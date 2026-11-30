@@ -5,9 +5,10 @@ import numpy as np
 import time
 import sys, os
 
-
-from glassboxml.models.sparse_random_projection import SparseRandomProjection
-from glassboxml.models.pca import PCA 
+from glassboxml.models import (
+    PCA,
+    SparseRandomProjection
+)
 
 def main():
     print("==================================================")
