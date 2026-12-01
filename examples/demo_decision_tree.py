@@ -2,71 +2,50 @@ import matplotlib
 matplotlib.use("QtAgg")
 
 import numpy as np
-import matplotlib.pyplot as plt
-import sys, os
 
-# Setup path to find the core, models, and datasets folders
+from glassboxml.models import DecisionTreeClassifier, DecisionTreeRegressor
 
-from glassboxml.models import DecisionTreeClassifier
-from glassboxml.datasets._generators import make_blobs
+print("=================================================================")
+print("      GLASSBOX ML: DECISION TREE DIAGNOSTICS DEMO                ")
+print("=================================================================\n")
 
-def main():
-    print("--- GlassBox-ML Showdown: Gini vs. Entropy ---\n")
+# --- 1. CLASSIFICATION & SCALE INVARIANCE ---
+print("--- 1. CLASSIFICATION: SCALE INVARIANCE CHECK ---")
+# Feature 0 is small (1-3), Feature 1 is massive (10,000 - 50,000)
+X_unscaled = np.array(
+    [[1, 10000], [2, 12000], [1.5, 11000], [8, 45000], [9, 50000], [8.5, 48000]]
+)
+y_class = np.array([0, 0, 0, 1, 1, 1])
 
-    # 1. Generate Non-Linear 2D Data
-    print("Generating 2D blob data...")
-    X, y = make_blobs(n_samples=300, n_features=2, centers=3, cluster_std=1.5, random_state=42)
+dt_clf = DecisionTreeClassifier(max_depth=3, criterion="gini")
+dt_clf.fit(X_unscaled, y_class)
 
-    # 2. Initialize Both Trees (Restricting depth to 3 so we can read the logic)
-    print("Initializing trees...")
-    tree_gini = DecisionTreeClassifier(max_depth=3, criterion='gini')
-    tree_entropy = DecisionTreeClassifier(max_depth=3, criterion='entropy')
-    
-    # 3. Train Both Models
-    print("Growing the Gini tree...")
-    tree_gini.fit(X, y)
-    
-    print("Growing the Entropy tree...\n")
-    tree_entropy.fit(X, y)
+print(dt_clf.explain())
+print("\n[Diagnostic Report]:")
+for key, val in dt_clf.diagnose().items():
+    print(f"  {key}: {val}")
 
-    # Print the logic for both so you can compare the text output!
-    print(tree_gini.explain())
-    print("-" * 40 + "\n")
-    print(tree_entropy.explain())
+# --- 2. POST-FIT LEAF FRAGMENTATION (SHALLOW-BUT-OVERFIT TREE) ---
+print("\n--- 2. POST-FIT TOPOLOGY: DEPTH-6 OVERFITTING ON NOISY DATA ---")
+rng = np.random.default_rng(42)
+X_noisy = rng.normal(size=(120, 4))
+y_noisy = (X_noisy[:, 0] + X_noisy[:, 1] > 0).astype(int)
+flip_idx = rng.choice(120, size=18, replace=False)  # 15% label noise
+y_noisy[flip_idx] = 1 - y_noisy[flip_idx]
 
-    # 4. Map the Decision Boundaries
-    print("Mapping the logic boundaries (this takes a second)...")
-    x_min, x_max = X[:, 0].min() - 1, X[:, 0].max() + 1
-    y_min, y_max = X[:, 1].min() - 1, X[:, 1].max() + 1
-    
-    xx, yy = np.meshgrid(np.arange(x_min, x_max, 0.05),
-                         np.arange(y_min, y_max, 0.05))
-    grid_points = np.c_[xx.ravel(), yy.ravel()]
-    
-    # Predict with both trees
-    Z_gini = tree_gini.predict(grid_points).reshape(xx.shape)
-    Z_entropy = tree_entropy.predict(grid_points).reshape(xx.shape)
+deep_tree = DecisionTreeClassifier(max_depth=6, min_samples_split=2)
+deep_tree.fit(X_noisy, y_noisy)
+print("Detected Failure Modes:", deep_tree.failure_modes)
+print("Tree Topology:", deep_tree.diagnose()["Tree Topology"])
+print("Generalization Estimate:", deep_tree.generalization_estimate)
 
-    # 5. Head-to-Head Visualization
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 7))
-    
-    # Plot 1: Gini Impurity
-    ax1.contourf(xx, yy, Z_gini, alpha=0.3, cmap='brg')
-    ax1.scatter(X[:, 0], X[:, 1], c=y, cmap='brg', edgecolor='k', s=40)
-    ax1.set_title("Tree 1: Gini Impurity (Faster)")
-    ax1.set_xlabel("Feature 0")
-    ax1.set_ylabel("Feature 1")
-    ax1.grid(True, linestyle='--', alpha=0.4)
-    
-    # Plot 2: Information Entropy
-    ax2.contourf(xx, yy, Z_entropy, alpha=0.3, cmap='brg')
-    ax2.scatter(X[:, 0], X[:, 1], c=y, cmap='brg', edgecolor='k', s=40)
-    ax2.set_title("Tree 2: Information Entropy (Logarithmic)")
-    ax2.set_xlabel("Feature 0")
-    ax2.grid(True, linestyle='--', alpha=0.4)
-    
-    plt.tight_layout()
-    plt.show()
+# --- 3. REGRESSION (VARIANCE REDUCTION) ---
+print("\n--- 3. REGRESSION: STEP-FUNCTION APPROXIMATION ---")
+X_reg = np.array([[1], [2], [3], [4], [5], [6], [7], [8]])
+y_reg = np.array([10, 12, 11, 50, 52, 51, 90, 92])  # Distinct step jumps
 
-if __name__ == "__main__":
-    main()
+dt_reg = DecisionTreeRegressor(max_depth=2, min_samples_split=2)
+dt_reg.fit(X_reg, y_reg)
+
+print(dt_reg.explain())
+print(f"Predictions on [2.5, 5.5, 7.5]: {dt_reg.predict([[2.5], [5.5], [7.5]])}")

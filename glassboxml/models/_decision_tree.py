@@ -7,19 +7,134 @@ class Node:
     """A single decision node or leaf in the tree."""
 
     def __init__(
-        self, feature=None, threshold=None, left=None, right=None, *, value=None
+        self,
+        feature=None,
+        threshold=None,
+        left=None,
+        right=None,
+        *,
+        value=None,
+        n_samples=0,
+        impurity=0.0,
     ):
         self.feature = feature
         self.threshold = threshold
         self.left = left
         self.right = right
         self.value = value
+        self.n_samples = n_samples
+        self.impurity = impurity
 
     def is_leaf_node(self):
         return self.value is not None
 
 
-class DecisionTreeClassifier(GlassBoxModel):
+class _TreeDiagnosticsMixin:
+    """
+    Post-fit structural topology & generalization diagnostics shared across
+    DecisionTreeClassifier and DecisionTreeRegressor.
+    """
+
+    def _inspect_tree_topology(self):
+        if self.root is None:
+            return {}
+
+        leaves = []
+        max_reached_depth = 0
+
+        def _traverse(node, depth):
+            nonlocal max_reached_depth
+            if node is None:
+                return
+            max_reached_depth = max(max_reached_depth, depth)
+
+            if node.is_leaf_node():
+                leaves.append((node.n_samples, node.impurity, depth))
+            else:
+                _traverse(node.left, depth + 1)
+                _traverse(node.right, depth + 1)
+
+        _traverse(self.root, 0)
+
+        n_samples = self.dataset_stats_.get("n_samples", 0)
+        n_leaves = len(leaves)
+        if n_leaves == 0 or n_samples == 0:
+            return {}
+
+        leaf_counts = np.array([c for c, _, _ in leaves], dtype=float)
+        leaf_impurities = np.array([imp for _, imp, _ in leaves], dtype=float)
+
+        singleton_leaves = int(np.sum(leaf_counts <= 2))
+        singleton_leaf_ratio = float(singleton_leaves / n_leaves)
+        leaf_to_sample_ratio = float(n_leaves / n_samples)
+        median_leaf_support = float(np.median(leaf_counts))
+        weighted_leaf_impurity = float(np.sum(leaf_counts * leaf_impurities) / n_samples)
+        eff_depth_util = (
+            float(max_reached_depth / self.max_depth)
+            if (self.max_depth is not None and self.max_depth > 0)
+            else 1.0
+        )
+
+        return {
+            "n_leaves": n_leaves,
+            "actual_depth": max_reached_depth,
+            "effective_depth_utilization": round(eff_depth_util, 4),
+            "leaf_to_sample_ratio": round(leaf_to_sample_ratio, 4),
+            "singleton_leaf_ratio": round(singleton_leaf_ratio, 4),
+            "median_leaf_support": median_leaf_support,
+            "weighted_leaf_impurity": round(weighted_leaf_impurity, 4),
+        }
+
+    def _evaluate_post_fit_failure_modes(self):
+        """
+        Replaces static pre-fit `max_depth > 10` checks with empirical leaf-density
+        and micro-leaf memorization diagnostics after tree construction.
+        """
+        topo = self.tree_topology_
+        if not topo:
+            return
+
+        n_samples = self.dataset_stats_.get("n_samples", 0)
+        n_leaves = topo["n_leaves"]
+        actual_depth = topo["actual_depth"]
+        leaf_ratio = topo["leaf_to_sample_ratio"]
+        singleton_ratio = topo["singleton_leaf_ratio"]
+
+        # 1. Leaf fragmentation relative to dataset size (catches shallow-but-overfit trees)
+        if leaf_ratio >= 0.15 and n_leaves >= 6:
+            self.failure_modes.append(
+                f"High post-fit leaf fragmentation detected ({n_leaves} leaves for "
+                f"{n_samples} samples, ratio={leaf_ratio:.2f} at actual_depth={actual_depth}). "
+                "The tree is partitioning local noise even without extreme depth."
+            )
+
+        # 2. Leaf support collapse (leaves isolating 1-2 noisy points)
+        if singleton_ratio >= 0.35 and n_leaves >= 6:
+            self.failure_modes.append(
+                f"Leaf support collapse detected ({singleton_ratio:.0%} of leaves contain "
+                "<=2 samples). Consider increasing min_samples_split or pruning."
+            )
+
+    def _get_effective_params(self):
+        """
+        Overrides GlassBoxModel._get_effective_params():
+        Each terminal leaf acts as a local constant estimator, inflated by
+        singleton-leaf memorization fraction.
+        """
+        if hasattr(self, "tree_topology_") and self.tree_topology_:
+            n_leaves = self.tree_topology_["n_leaves"]
+            singleton_ratio = self.tree_topology_["singleton_leaf_ratio"]
+            return int(np.ceil(n_leaves * (1.0 + singleton_ratio)))
+        return super()._get_effective_params()
+
+    def diagnose(self):
+        report = super().diagnose()
+        if hasattr(self, "tree_topology_") and self.tree_topology_:
+            report["Tree Topology"] = self.tree_topology_
+        return report
+
+
+class DecisionTreeClassifier(_TreeDiagnosticsMixin, GlassBoxModel):
     """
     Transparent Decision Tree Classifier.
     Uses Information Theory (Gini Impurity or Entropy) to recursively split data.
@@ -30,24 +145,19 @@ class DecisionTreeClassifier(GlassBoxModel):
         self.min_samples_split = min_samples_split
         self.max_depth = max_depth
 
-        # Allow the user to choose their chaos metric!
         if criterion not in ["gini", "entropy"]:
             raise ValueError("criterion must be 'gini' or 'entropy'")
         self.criterion = criterion
         self.root = None
+        self.tree_topology_ = {}
+
+    def _node_impurity(self, y):
+        return self._gini(y) if self.criterion == "gini" else self._entropy(y)
 
     def check_assumptions(self, X, y):
         self.failure_modes = []
 
-        # 1. Overfitting Warning
-        if self.max_depth > 10:
-            self.failure_modes.append(
-                f"High max_depth detected ({self.max_depth}). Decision Trees are highly prone to "
-                "overfitting. They will memorize the training data down to the last noisy outlier. "
-                "Consider pruning by lowering max_depth."
-            )
-
-        # 2. Scale Invariance
+        # 1. Scale Invariance educational note
         variances = np.var(X, axis=0)
         if np.max(variances) / (np.min(variances) + 1e-9) > 10:
             self.failure_modes.append(
@@ -55,20 +165,39 @@ class DecisionTreeClassifier(GlassBoxModel):
                 "Unlike PCA or KNN, Decision Trees are scale-invariant."
             )
 
+        # 2. Class Imbalance check
+        _, counts = np.unique(y, return_counts=True)
+        if len(counts) > 1 and (np.max(counts) / np.min(counts)) > 4.0:
+            self.failure_modes.append(
+                "Class imbalance detected (>4:1 ratio). Greedy impurity splits may "
+                "under-partition the minority class."
+            )
+
         return self.failure_modes
 
     def fit(self, X, y):
+        X = np.asarray(X)
+        y = np.asarray(y)
         self._store_dataset_stats(X)
         self.check_assumptions(X, y)
 
         self.n_classes_ = len(np.unique(y))
         self.root = self._grow_tree(X, y)
         self.is_fitted = True
-        self.training_error = f"N/A (Information Theory: {self.criterion.capitalize()})"
+
+        # Numeric 0-1 misclassification error enables GlassBoxModel.generalization_estimate
+        preds = self.predict(X)
+        self.training_error = round(float(np.mean(preds != y)), 4)
+
+        # Post-fit structural inspection (fixes the depth-6 false negative)
+        self.tree_topology_ = self._inspect_tree_topology()
+        self._evaluate_post_fit_failure_modes()
+        return self
 
     def _grow_tree(self, X, y, depth=0):
         n_samples, n_feats = X.shape
         n_labels = len(np.unique(y))
+        impurity = float(self._node_impurity(y))
 
         if (
             depth >= self.max_depth
@@ -76,27 +205,39 @@ class DecisionTreeClassifier(GlassBoxModel):
             or n_samples < self.min_samples_split
         ):
             leaf_value = self._most_common_label(y)
-            return Node(value=leaf_value)
+            return Node(value=leaf_value, n_samples=n_samples, impurity=impurity)
 
         feat_idxs = np.arange(n_feats)
         best_feat, best_thresh = self._best_split(X, y, feat_idxs)
 
+        if best_feat is None:
+            leaf_value = self._most_common_label(y)
+            return Node(value=leaf_value, n_samples=n_samples, impurity=impurity)
+
         left_idxs, right_idxs = self._split(X[:, best_feat], best_thresh)
+        if len(left_idxs) == 0 or len(right_idxs) == 0:
+            leaf_value = self._most_common_label(y)
+            return Node(value=leaf_value, n_samples=n_samples, impurity=impurity)
+
         left = self._grow_tree(X[left_idxs, :], y[left_idxs], depth + 1)
         right = self._grow_tree(X[right_idxs, :], y[right_idxs], depth + 1)
 
-        return Node(best_feat, best_thresh, left, right)
+        return Node(
+            best_feat,
+            best_thresh,
+            left,
+            right,
+            n_samples=n_samples,
+            impurity=impurity,
+        )
 
     def _best_split(self, X, y, feat_idxs):
-        best_gain = -1
+        best_gain = 0.0
         split_idx, split_threshold = None, None
 
         for feat_idx in feat_idxs:
             X_column = X[:, feat_idx]
 
-            # --- OPTIMIZATION: Quantile Binning ---
-            # Instead of np.unique(), we take 20 percentiles.
-            # This limits the search space significantly without losing accuracy.
             if len(np.unique(X_column)) > 20:
                 thresholds = np.percentile(X_column, np.linspace(5, 95, 20))
             else:
@@ -113,29 +254,17 @@ class DecisionTreeClassifier(GlassBoxModel):
         return split_idx, split_threshold
 
     def _information_gain(self, y, X_column, threshold):
-        # 1. Calculate parent impurity based on the chosen criterion
-        if self.criterion == "gini":
-            parent_impurity = self._gini(y)
-        else:
-            parent_impurity = self._entropy(y)
+        parent_impurity = self._node_impurity(y)
 
-        # 2. Create children
         left_idxs, right_idxs = self._split(X_column, threshold)
         if len(left_idxs) == 0 or len(right_idxs) == 0:
-            return 0
+            return 0.0
 
-        # 3. Calculate weighted average impurity of children
         n = len(y)
         n_l, n_r = len(left_idxs), len(right_idxs)
-
-        if self.criterion == "gini":
-            e_l, e_r = self._gini(y[left_idxs]), self._gini(y[right_idxs])
-        else:
-            e_l, e_r = self._entropy(y[left_idxs]), self._entropy(y[right_idxs])
+        e_l, e_r = self._node_impurity(y[left_idxs]), self._node_impurity(y[right_idxs])
 
         child_impurity = (n_l / n) * e_l + (n_r / n) * e_r
-
-        # 4. Information Gain
         return parent_impurity - child_impurity
 
     def _split(self, X_column, split_thresh):
@@ -181,10 +310,14 @@ class DecisionTreeClassifier(GlassBoxModel):
         def print_tree(node, depth=0):
             indent = "  " * depth
             if node.is_leaf_node():
-                return f"{indent}└── Predict Class: {node.value}\n"
+                return (
+                    f"{indent}└── Predict Class: {node.value} "
+                    f"(n={node.n_samples}, {self.criterion}={node.impurity:.3f})\n"
+                )
 
             tree_str = (
-                f"{indent}├── IF Feature {node.feature} <= {node.threshold:.4f}:\n"
+                f"{indent}├── IF Feature {node.feature} <= {node.threshold:.4f} "
+                f"(n={node.n_samples}):\n"
             )
             tree_str += print_tree(node.left, depth + 1)
             tree_str += (
@@ -197,7 +330,7 @@ class DecisionTreeClassifier(GlassBoxModel):
         return explanation
 
 
-class DecisionTreeRegressor(GlassBoxModel):
+class DecisionTreeRegressor(_TreeDiagnosticsMixin, GlassBoxModel):
     """
     Transparent Decision Tree Regressor.
     Uses Variance Reduction (Mean Squared Error) to recursively split data
@@ -209,51 +342,64 @@ class DecisionTreeRegressor(GlassBoxModel):
         self.min_samples_split = min_samples_split
         self.max_depth = max_depth
         self.root = None
+        self.tree_topology_ = {}
 
     def check_assumptions(self, X, y):
         self.failure_modes = []
-        if self.max_depth > 10:
-            self.failure_modes.append(
-                f"[WARNING] High max_depth ({self.max_depth}). Regression trees are highly prone "
-                "to overfitting. They will build a 'staircase' that perfectly memorizes the noise."
-            )
         return self.failure_modes
 
     def fit(self, X, y):
+        X = np.asarray(X)
+        y = np.asarray(y)
         self._store_dataset_stats(X)
         self.check_assumptions(X, y)
+
         self.root = self._grow_tree(X, y)
         self.is_fitted = True
-        self.training_error = "N/A (Variance Reduction)"
+
+        preds = self.predict(X)
+        self.training_error = round(float(np.mean((y - preds) ** 2)), 4)
+
+        self.tree_topology_ = self._inspect_tree_topology()
+        self._evaluate_post_fit_failure_modes()
+        return self
 
     def _grow_tree(self, X, y, depth=0):
         n_samples, n_feats = X.shape
+        impurity = float(np.var(y))
 
-        # Stopping criteria: Max depth, min samples, or variance is 0 (all values identical)
         if (
             depth >= self.max_depth
             or n_samples < self.min_samples_split
-            or np.var(y) == 0
+            or impurity == 0.0
         ):
-            # REGRESSION TWEAK 1: Predict the Mean!
-            leaf_value = np.mean(y)
-            return Node(value=leaf_value)
+            leaf_value = float(np.mean(y))
+            return Node(value=leaf_value, n_samples=n_samples, impurity=impurity)
 
         feat_idxs = np.arange(n_feats)
         best_feat, best_thresh = self._best_split(X, y, feat_idxs)
 
-        # If no valid split found (e.g. all remaining features are identical)
         if best_feat is None:
-            return Node(value=np.mean(y))
+            return Node(value=float(np.mean(y)), n_samples=n_samples, impurity=impurity)
 
         left_idxs, right_idxs = self._split(X[:, best_feat], best_thresh)
+        if len(left_idxs) == 0 or len(right_idxs) == 0:
+            return Node(value=float(np.mean(y)), n_samples=n_samples, impurity=impurity)
+
         left = self._grow_tree(X[left_idxs, :], y[left_idxs], depth + 1)
         right = self._grow_tree(X[right_idxs, :], y[right_idxs], depth + 1)
 
-        return Node(best_feat, best_thresh, left, right)
+        return Node(
+            best_feat,
+            best_thresh,
+            left,
+            right,
+            n_samples=n_samples,
+            impurity=impurity,
+        )
 
     def _best_split(self, X, y, feat_idxs):
-        best_variance_reduction = -1
+        best_variance_reduction = 0.0
         split_idx, split_threshold = None, None
 
         for feat_idx in feat_idxs:
@@ -271,21 +417,17 @@ class DecisionTreeRegressor(GlassBoxModel):
         return split_idx, split_threshold
 
     def _variance_reduction(self, y, X_column, threshold):
-        # REGRESSION TWEAK 2: Use Variance instead of Entropy/Gini
         parent_variance = np.var(y)
 
         left_idxs, right_idxs = self._split(X_column, threshold)
         if len(left_idxs) == 0 or len(right_idxs) == 0:
-            return 0
+            return 0.0
 
         n = len(y)
         n_l, n_r = len(left_idxs), len(right_idxs)
         var_l, var_r = np.var(y[left_idxs]), np.var(y[right_idxs])
 
-        # Calculate weighted average variance of the children
         child_variance = (n_l / n) * var_l + (n_r / n) * var_r
-
-        # Information Gain is just the reduction in variance!
         return parent_variance - child_variance
 
     def _split(self, X_column, split_thresh):
@@ -314,10 +456,14 @@ class DecisionTreeRegressor(GlassBoxModel):
         def print_tree(node, depth=0):
             indent = "  " * depth
             if node.is_leaf_node():
-                return f"{indent}└── Predict Value (Mean): {node.value:.4f}\n"
+                return (
+                    f"{indent}└── Predict Value (Mean): {node.value:.4f} "
+                    f"(n={node.n_samples}, var={node.impurity:.4f})\n"
+                )
 
             tree_str = (
-                f"{indent}├── IF Feature {node.feature} <= {node.threshold:.4f}:\n"
+                f"{indent}├── IF Feature {node.feature} <= {node.threshold:.4f} "
+                f"(n={node.n_samples}):\n"
             )
             tree_str += print_tree(node.left, depth + 1)
             tree_str += (
