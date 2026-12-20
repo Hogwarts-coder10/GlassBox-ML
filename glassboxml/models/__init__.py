@@ -15,6 +15,7 @@ from ._lda import LDA
 from ._lasso_regression import LassoRegression
 from ._ridge_regression import RidgeRegression
 from ._perceptron import Perceptron
+from ._xgboost import XGBoost
 __all__ = [
     "LinearRegression",
     "LogisticRegression",
@@ -34,5 +35,6 @@ __all__ = [
     "LDA",
     "RidgeRegression",
     "LassoRegression",
-    "Perceptron"
+    "Perceptron",
+    "XGBoost",
 ]
